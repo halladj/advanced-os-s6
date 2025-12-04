@@ -4,27 +4,31 @@ import (
 	"bufio"
 	"fmt"
 	"net"
+	"time"
 )
 
 func main() {
-	socketPath := "/tmp/echo.sock"
-
-	// Connect to Unix socket
-	conn, err := net.Dial("unix", socketPath)
+	// Connect to TCP server
+	conn, err := net.Dial("tcp", ":8080")
 	if err != nil {
 		fmt.Println("Connection error:", err)
 		return
 	}
 	defer conn.Close()
 
-	fmt.Println("Connected to server")
+	fmt.Println("Connected to TCP server")
 
 	// Send messages
-	messages := []string{"Hello", "World", "from UDS"}
+	messages := []string{
+		"Hello from TCP client",
+		"Final message",
+	}
+
 	reader := bufio.NewReader(conn)
 
-	for _, msg := range messages {
+	for i, msg := range messages {
 		// Send message
+		fmt.Printf("Sending message %d: %s\n", i+1, msg)
 		fmt.Fprintf(conn, "%s\n", msg)
 
 		// Read response
@@ -33,6 +37,8 @@ func main() {
 			fmt.Println("Read error:", err)
 			break
 		}
-		fmt.Print("Server says: ", response)
+		fmt.Print("Server response: ", response)
+
+		time.Sleep(time.Second)
 	}
 }
