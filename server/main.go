@@ -1,47 +1,63 @@
+// broken/server/main.go
 package main
 
 import (
 	"bufio"
 	"fmt"
 	"net"
+	"strings"
 )
 
-func main() {
-	// Listen on TCP port
-	listener, err := net.Listen("tcp", ":8080")
-	if err != nil {
-		fmt.Println("Error:", err)
-		return
-	}
-	defer listener.Close()
+type Warehouse struct {
+	Stock int
+}
 
-	fmt.Println("TCP Server listening on localhost:8080")
+// Shared warehouse - accessed by multiple goroutines!
+var store = Warehouse{Stock: 1000}
 
-	for {
-		conn, err := listener.Accept()
-		if err != nil {
-			fmt.Println("Accept error:", err)
-			continue
+// Processes commands directly - no locks, no queues
+func processCommand(cmd string) {
+	var amount int
+	cmd = strings.TrimSpace(cmd)
+	if strings.HasPrefix(cmd, "ADD") {
+		fmt.Sscanf(cmd, "ADD %d", &amount)
+		store.Stock += amount // RACE CONDITION HERE!
+		fmt.Printf("Processed ADD %d → Current stock: %d\n", amount, store.Stock)
+	} else if strings.HasPrefix(cmd, "REMOVE") {
+		fmt.Sscanf(cmd, "REMOVE %d", &amount)
+		if store.Stock >= amount {
+			store.Stock -= amount // RACE CONDITION HERE!
+			fmt.Printf("Processed REMOVE %d → Current stock: %d\n", amount, store.Stock)
+		} else {
+			fmt.Printf("REMOVE %d failed → Stock unchanged: %d\n", amount, store.Stock)
 		}
-
-		// Get client address
-		fmt.Println("Client connected:", conn.RemoteAddr())
-		go handleTCPConnection(conn)
+	} else if cmd == "BALANCE" {
+		fmt.Println("Current stock:", store.Stock)
 	}
 }
 
-func handleTCPConnection(conn net.Conn) {
+func handleClient(conn net.Conn) {
 	defer conn.Close()
-	scanner := bufio.NewScanner(conn)
-
-	for scanner.Scan() {
-		msg := scanner.Text()
-		fmt.Printf("[%s] %s\n", conn.RemoteAddr(), msg)
-
-		// Echo back with timestamp
-		response := fmt.Sprintf("Echo: %s\n", msg)
-		conn.Write([]byte(response))
+	reader := bufio.NewReader(conn)
+	// Process ONE message per connection to enable true concurrency
+	msg, err := reader.ReadString('\n')
+	if err != nil {
+		return
 	}
+	processCommand(msg)
+}
 
-	fmt.Println("Client disconnected:", conn.RemoteAddr())
+func main() {
+	listener, err := net.Listen("tcp", ":8000")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("Warehouse server running on port 8000 (BROKEN - NO SYNC)")
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			continue
+		}
+		go handleClient(conn) // Each client runs concurrently!
+	}
 }
